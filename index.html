@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>見積もりチェックツール</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <style>
 :root{
   --bg:#f5f6f8; --panel:#fff; --line:#e2e5ea; --text:#1d2229; --muted:#6b7480;
@@ -52,6 +54,22 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .card .v{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
 .card.bad .v{color:var(--ng)}
 #result{display:none}
+.drop{border:2px dashed #c3cad4;border-radius:8px;padding:22px;text-align:center;background:#fbfcfd;cursor:pointer;transition:.15s}
+.drop:hover,.drop.over{border-color:var(--accent);background:#f2f6fd}
+.drop b{display:block;font-size:14px;margin-bottom:4px}
+.drop span{font-size:12.5px;color:var(--muted)}
+.tabs{display:flex;gap:6px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.tabs button{border:none;background:none;padding:8px 14px;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);font-size:13px}
+.tabs button:hover{background:#f0f2f5}
+.tabs button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+.pane{display:none}.pane.on{display:block}
+.bar{height:6px;background:#e8ebf0;border-radius:99px;overflow:hidden;margin-top:12px;display:none}
+.bar i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+.status{font-size:12.5px;color:var(--muted);margin-top:8px;min-height:18px}
+.filelist{font-size:12.5px;margin-top:10px}
+.filelist div{padding:4px 0;border-bottom:1px solid var(--line)}
+.note{background:#f6f8fb;border-left:3px solid var(--accent);padding:10px 12px;border-radius:0 6px 6px 0;font-size:12.5px;margin-top:12px}
+#memoOut{min-height:130px}
 .tableScroll{overflow-x:auto}
 footer{color:var(--muted);font-size:11.5px;text-align:center;padding:6px 0 30px}
 .err{color:var(--ng);font-size:12.5px;margin-top:8px}
@@ -65,12 +83,33 @@ footer{color:var(--muted);font-size:11.5px;text-align:center;padding:6px 0 30px}
 
 <div class="wrap">
   <div class="panel">
-    <h2><span class="n">1</span>見積明細を貼り付ける</h2>
-    <p class="hint">
-      Excelで明細部分を選択してコピー → 下の枠に貼り付け（Ctrl+V）。1行目は見出し行でもOKです。<br>
-      認識する列名：<b>工事区分 / 項目名 / 数量 / 単位 / 単価 / 金額 / 摘要</b>（並び順が違っても列名で判定します。列名が無い場合は左から この順 とみなします）
-    </p>
-    <textarea id="input" spellcheck="false" placeholder="工事区分	項目名	数量	単位	単価	金額	摘要"></textarea>
+    <h2><span class="n">1</span>見積を読み込む</h2>
+    <div class="tabs">
+      <button class="on" data-pane="pPdf">PDFを読み込む</button>
+      <button data-pane="pPaste">貼り付ける（Excel）</button>
+    </div>
+
+    <div class="pane on" id="pPdf">
+      <p class="hint">見積書のPDFを選ぶだけで、明細を自動で読み取ります。文字入りPDFはそのまま、スキャン・写真のPDFはOCRで文字を起こします（OCRは1ページ20〜40秒ほどかかります）。</p>
+      <div class="drop" id="dropPdf">
+        <b>ここにPDFをドラッグ、またはクリックして選択</b>
+        <span>PDF / JPG / PNG に対応（複数選択可）</span>
+      </div>
+      <input type="file" id="filePdf" accept="application/pdf,image/*" multiple hidden>
+      <div class="bar" id="barPdf"><i></i></div>
+      <div class="status" id="stPdf"></div>
+      <div class="filelist" id="flPdf"></div>
+      <div class="note">読み取り結果は下の「貼り付ける」タブに入ります。<b>必ず一度目を通して、違っている行を直してから</b>チェックしてください。OCRは数字を読み違えることがあります。</div>
+    </div>
+
+    <div class="pane" id="pPaste">
+      <p class="hint">
+        Excelで明細部分を選択してコピー → 下の枠に貼り付け（Ctrl+V）。1行目は見出し行でもOKです。<br>
+        認識する列名：<b>工事区分 / 項目名 / 数量 / 単位 / 単価 / 金額 / 摘要</b>（並び順が違っても列名で判定します。列名が無い場合は左から この順 とみなします）
+      </p>
+      <textarea id="input" spellcheck="false" placeholder="工事区分	項目名	数量	単位	単価	金額	摘要"></textarea>
+    </div>
+
     <div class="row">
       <button class="primary" id="run">チェックする</button>
       <button id="sample">サンプルを入れて試す</button>
@@ -82,8 +121,22 @@ footer{color:var(--muted);font-size:11.5px;text-align:center;padding:6px 0 30px}
       <label>消費税<input id="declTax" placeholder="任意" inputmode="numeric"></label>
       <label>合計<input id="declTotal" placeholder="任意" inputmode="numeric"></label>
     </div>
-    <p class="hint" style="margin-top:8px">※ 上の4つは分かる範囲で入力すれば検算します。空欄でも明細のチェックは動きます。</p>
+    <p class="hint" style="margin-top:8px">※ 上の4つはPDF読み込み時に自動入力されます。空欄でも明細のチェックは動きます。</p>
     <div class="err" id="err"></div>
+  </div>
+
+  <div class="panel">
+    <h2><span class="n">A</span>打合せメモ・要望書の文字起こし（任意）</h2>
+    <p class="hint">打合せメモや要望書のPDF・写真を読み込むと、文字に起こします。この内容をコピーして「見積もりチェッカー」に渡すと、要望と見積の突き合わせ（不要工事の混入・必要工事の漏れ）を見てもらえます。</p>
+    <div class="drop" id="dropMemo">
+      <b>ここにメモのPDF・写真をドラッグ、またはクリックして選択</b>
+      <span>手書きメモの写真もOCRします（精度は印刷物より落ちます）</span>
+    </div>
+    <input type="file" id="fileMemo" accept="application/pdf,image/*" multiple hidden>
+    <div class="bar" id="barMemo"><i></i></div>
+    <div class="status" id="stMemo"></div>
+    <textarea id="memoOut" spellcheck="false" placeholder="読み取った文字がここに出ます"></textarea>
+    <div class="row"><button id="copyMemo">文字起こしをコピー</button></div>
   </div>
 
   <div id="result">
@@ -106,7 +159,7 @@ footer{color:var(--muted);font-size:11.5px;text-align:center;padding:6px 0 30px}
       <div class="tableScroll"><table id="rows"></table></div>
     </div>
   </div>
-  <footer>金額は入力値からの計算結果です。要望書・仕様書との突き合わせ（工事の漏れ・不要工事の混入）は本ツールの対象外です。</footer>
+  <footer>読み込んだファイルはこのブラウザの中だけで処理され、どこにも送信されません。金額は入力値からの計算結果です。要望書・仕様書との突き合わせ（工事の漏れ・不要工事の混入）は本ツールの対象外です。</footer>
 </div>
 
 <script>
@@ -306,6 +359,208 @@ function render(rows, res){
 }
 const esc=s=>String(s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 
+
+/* ===== PDF / OCR ===== */
+if(window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tabs button').forEach(x=>x.classList.remove('on'));
+  document.querySelectorAll('.pane').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on'); document.getElementById(b.dataset.pane).classList.add('on');
+});
+function tab(id){ document.querySelector('.tabs button[data-pane="'+id+'"]').click(); }
+
+function wireDrop(dropId, inputId, handler){
+  const d=document.getElementById(dropId), f=document.getElementById(inputId);
+  d.onclick=()=>f.click();
+  f.onchange=()=>{ if(f.files.length) handler([...f.files]); f.value=''; };
+  d.addEventListener('dragover',e=>{e.preventDefault();d.classList.add('over');});
+  d.addEventListener('dragleave',()=>d.classList.remove('over'));
+  d.addEventListener('drop',e=>{e.preventDefault();d.classList.remove('over');
+    if(e.dataTransfer.files.length) handler([...e.dataTransfer.files]);});
+}
+const setStatus=(id,t)=>document.getElementById(id).textContent=t;
+function setBar(id,pct){
+  const b=document.getElementById(id);
+  b.style.display = pct==null?'none':'block';
+  if(pct!=null) b.firstElementChild.style.width=Math.round(pct*100)+'%';
+}
+
+async function pageText(page){
+  const tc = await page.getTextContent();
+  if(!tc.items.length) return '';
+  // group items into lines by y, then join by x with spacing
+  const items = tc.items.filter(i=>i.str.trim()!=='').map(i=>({
+    s:i.str, x:i.transform[4], y:Math.round(i.transform[5]), w:i.width||0 }));
+  const lines={};
+  items.forEach(i=>{
+    const key = Object.keys(lines).find(k=>Math.abs(k-i.y)<=3) || i.y;
+    (lines[key]=lines[key]||[]).push(i);
+  });
+  return Object.keys(lines).sort((a,b)=>b-a).map(k=>{
+    const row=lines[k].sort((a,b)=>a.x-b.x);
+    let out='', prev=null;
+    row.forEach(i=>{
+      if(prev && i.x - (prev.x+prev.w) > 3) out+='  ';
+      out+=i.s; prev=i;
+    });
+    return out.trim();
+  }).join('\n');
+}
+
+let ocrWorker=null;
+async function getOcr(onProg){
+  if(ocrWorker) return ocrWorker;
+  onProg('日本語の文字認識エンジンを準備しています（初回のみ20秒ほど）…');
+  ocrWorker = await Tesseract.createWorker('jpn+eng',1,{logger:()=>{}});
+  return ocrWorker;
+}
+async function ocrCanvas(canvas,onProg){
+  const w = await getOcr(onProg);
+  const {data} = await w.recognize(canvas);
+  return data.text||'';
+}
+async function renderPage(page,scale){
+  const vp = page.getViewport({scale});
+  const c = document.createElement('canvas');
+  c.width=vp.width; c.height=vp.height;
+  await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+  return c;
+}
+
+async function readFiles(files,{barId,stId,allowOcr=true}){
+  let all=[], usedOcr=false, log=[];
+  for(let fi=0; fi<files.length; fi++){
+    const f=files[fi];
+    setStatus(stId,`${f.name} を読み込み中…`);
+    if(/^image\//.test(f.type)){
+      if(!allowOcr){ log.push(`${f.name}：画像は対象外`); continue; }
+      const img=new Image();
+      await new Promise(r=>{img.onload=r;img.src=URL.createObjectURL(f);});
+      const c=document.createElement('canvas');
+      const k=Math.min(2200/img.width,1);
+      c.width=img.width*(k<1?k:1.6); c.height=img.height*(k<1?k:1.6);
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      setStatus(stId,`${f.name} を文字認識中…`);
+      all.push(await ocrCanvas(c,t=>setStatus(stId,t)));
+      usedOcr=true; log.push(`${f.name}：OCRで読み取り`);
+      setBar(barId,(fi+1)/files.length);
+      continue;
+    }
+    const buf=await f.arrayBuffer();
+    const pdf=await pdfjsLib.getDocument({data:buf}).promise;
+    let fileTxt=[], ocrPages=0;
+    for(let p=1;p<=pdf.numPages;p++){
+      const page=await pdf.getPage(p);
+      let t=await pageText(page);
+      if(t.replace(/\s/g,'').length<20 && allowOcr){
+        setStatus(stId,`${f.name} ${p}/${pdf.numPages}ページ目を文字認識中（時間がかかります）…`);
+        const c=await renderPage(page,2.2);
+        t=await ocrCanvas(c,x=>setStatus(stId,x));
+        usedOcr=true; ocrPages++;
+      }
+      fileTxt.push(t);
+      setBar(barId,(fi+p/pdf.numPages)/files.length);
+    }
+    all.push(fileTxt.join('\n'));
+    log.push(`${f.name}：${pdf.numPages}ページ${ocrPages?`（うち${ocrPages}ページはOCR）`:'（文字データから直接）'}`);
+  }
+  setBar(barId,null);
+  return {text:all.join('\n'), usedOcr, log};
+}
+
+/* ---- 明細の自動抽出 ---- */
+const isNumTok = t => /^[¥￥]?[\d０-９][\d０-９,，.]*$/.test(t);
+const SUMKEY = {
+  sub:['小計','工事小計','純工事費','直接工事費','工事費計'],
+  oh:['諸経費','現場管理費','一般管理費','経費'],
+  tax:['消費税','消費税等','内税','外税'],
+  total:['合計','総計','総合計','御見積金額','見積金額','請負金額','お見積金額']
+};
+function extractRows(text){
+  const out=[], decl={};
+  for(const raw of text.replace(/\r/g,'').split('\n')){
+    const line=raw.replace(/[　]/g,' ').replace(/[|｜]/g,' ').trim();
+    if(!line) continue;
+    let hitSum=false;
+    for(const k in SUMKEY) for(const w of SUMKEY[k]){
+      if(decl[k]!=null) continue;
+      if(line.replace(/[\s:：]/g,'').startsWith(w)){
+        const ns=line.match(/[\d０-９][\d０-９,，]*/g);
+        if(ns&&ns.length){ const v=num(ns[ns.length-1]); if(v!=null&&v>0){decl[k]=v;hitSum=true;} }
+      }
+    }
+    if(hitSum) continue;
+    if(/^(工事区分|項目|名称|摘要|数量|単位|単価|金額|no\.?|部位|内容)/i.test(line) && (line.match(/\d/g)||[]).length<3) continue;
+
+    const toks=line.split(/\s+/).filter(t=>t!=='');
+    if(toks.length<2) continue;
+    if(toks.filter(isNumTok).length<1) continue;
+
+    let i=toks.length-1, amount=null, price=null, unit='', qty=null;
+    if(isNumTok(toks[i])){ amount=num(toks[i]); i--; } else continue;
+    if(amount==null||amount===0) continue;
+    if(i>=0 && isNumTok(toks[i])){ price=num(toks[i]); i--; }
+    if(i>=0 && !isNumTok(toks[i]) && toks[i].length<=4){ unit=toks[i]; i--; }
+    if(i>=0 && isNumTok(toks[i])){ qty=num(toks[i]); i--; }
+    if(qty==null && i>=0){
+      const m=toks[i].match(/^([\d,.]+)([^\d,.]{1,4})$/);
+      if(m){ qty=num(m[1]); unit=unit||m[2]; i--; }
+    }
+    let head=toks.slice(0,i+1);
+    if(head.length && /^\d+[.．)）]?$/.test(head[0])) head.shift();
+    let cat='';
+    if(head.length>=2 && head[0].length<=6) { cat=head[0]; head=head.slice(1); }
+    let name=head.join(' ').trim();
+    if(name===''){ name=cat; cat=''; }
+    if(name==='' || /^[\d,.\s]+$/.test(name)) continue;
+    out.push([cat,name,qty??'',unit,price??'',amount??''," "].join('\t').trimEnd());
+  }
+  return {tsv:'工事区分\t項目名\t数量\t単位\t単価\t金額\t摘要\n'+out.join('\n'), decl, count:out.length};
+}
+
+wireDrop('dropPdf','filePdf', async files=>{
+  const err=document.getElementById('err'); err.textContent='';
+  document.getElementById('flPdf').innerHTML='';
+  try{
+    const {text,usedOcr,log}=await readFiles(files,{barId:'barPdf',stId:'stPdf'});
+    const r=extractRows(text);
+    document.getElementById('flPdf').innerHTML=log.map(l=>`<div>${esc(l)}</div>`).join('');
+    if(r.count===0){
+      setStatus('stPdf','明細の行を見つけられませんでした。読み取った文字を貼り付けタブに入れましたので、Excel形式に整えるか、Excelからのコピーをお試しください。');
+      document.getElementById('input').value=text;
+      tab('pPaste'); return;
+    }
+    document.getElementById('input').value=r.tsv;
+    if(r.decl.sub!=null) declSub.value=r.decl.sub;
+    if(r.decl.oh!=null) declOh.value=r.decl.oh;
+    if(r.decl.tax!=null) declTax.value=r.decl.tax;
+    if(r.decl.total!=null) declTotal.value=r.decl.total;
+    const d=Object.keys(r.decl).length;
+    setStatus('stPdf',`${r.count}行を読み取りました${d?`（小計・合計など${d}項目も自動入力）`:''}。${usedOcr?'OCRを使ったので数字の読み違いがあり得ます。':''}貼り付けタブで内容を確認してから「チェックする」を押してください。`);
+    tab('pPaste');
+  }catch(e){
+    setBar('barPdf',null);
+    setStatus('stPdf','');
+    err.textContent='読み込みに失敗しました：'+(e&&e.message||e);
+  }
+});
+
+wireDrop('dropMemo','fileMemo', async files=>{
+  try{
+    const {text,log}=await readFiles(files,{barId:'barMemo',stId:'stMemo'});
+    document.getElementById('memoOut').value=text.trim();
+    setStatus('stMemo',log.join(' / ')+'  読み取り完了。内容を確認して、必要なら手直ししてください。');
+  }catch(e){
+    setBar('barMemo',null);
+    setStatus('stMemo','読み込みに失敗しました：'+(e&&e.message||e));
+  }
+});
+document.getElementById('copyMemo').onclick=async()=>{
+  try{ await navigator.clipboard.writeText(document.getElementById('memoOut').value);
+    copyMemo.textContent='コピーしました'; setTimeout(()=>copyMemo.textContent='文字起こしをコピー',1500);}catch(e){}
+};
+
 document.getElementById('run').onclick=()=>{
   const err=document.getElementById('err'); err.textContent='';
   const {rows}=parse(document.getElementById('input').value);
@@ -319,6 +574,7 @@ document.getElementById('clear').onclick=()=>{
   document.getElementById('result').style.display='none';
 };
 document.getElementById('sample').onclick=()=>{
+  tab('pPaste');
   input.value=`工事区分\t項目名\t数量\t単位\t単価\t金額\t摘要
 解体\t既存キッチン撤去処分\t1\t式\t45,000\t45,000\t
 解体\t内装材撤去\t32\t㎡\t1,800\t57,600\t床・壁
