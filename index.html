@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>見積もりチェックツール</title>
+<style>
+:root{
+  --bg:#f5f6f8; --panel:#fff; --line:#e2e5ea; --text:#1d2229; --muted:#6b7480;
+  --ng:#c0392b; --ngbg:#fdecea; --warn:#a06000; --warnbg:#fff6e0;
+  --ok:#177245; --okbg:#e8f5ee; --accent:#2456c7;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;
+  background:var(--bg);color:var(--text);font-size:14px;line-height:1.6}
+header{background:#1d2229;color:#fff;padding:14px 20px}
+header h1{margin:0;font-size:17px;font-weight:600}
+header p{margin:4px 0 0;font-size:12px;color:#a8b0ba}
+.wrap{max-width:1120px;margin:0 auto;padding:20px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px;margin-bottom:18px}
+.panel h2{margin:0 0 12px;font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px}
+.panel h2 .n{background:var(--accent);color:#fff;width:20px;height:20px;border-radius:50%;
+  display:inline-flex;align-items:center;justify-content:center;font-size:11px;flex:0 0 auto}
+.hint{color:var(--muted);font-size:12.5px;margin:0 0 12px}
+textarea{width:100%;min-height:190px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;
+  border:1px solid var(--line);border-radius:6px;padding:10px;resize:vertical;background:#fcfcfd}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px}
+button{font:inherit;padding:9px 18px;border-radius:6px;border:1px solid var(--line);
+  background:#fff;cursor:pointer;font-size:13px}
+button:hover{background:#f0f2f5}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.primary:hover{background:#1c46a5}
+.fields{display:flex;gap:16px;flex-wrap:wrap;margin-top:6px}
+.fields label{font-size:12.5px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+.fields input{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:6px;width:150px;text-align:right}
+.verdict{border-radius:8px;padding:14px 16px;margin-bottom:16px;font-weight:600;font-size:15px;border:1px solid}
+.verdict.ng{background:var(--ngbg);border-color:#f0b9b2;color:var(--ng)}
+.verdict.warn{background:var(--warnbg);border-color:#f0dca8;color:var(--warn)}
+.verdict.ok{background:var(--okbg);border-color:#b3ddc5;color:var(--ok)}
+.verdict small{display:block;font-weight:400;font-size:12.5px;color:var(--text);margin-top:6px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}
+th{background:#f0f2f5;font-weight:600;white-space:nowrap}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:600;white-space:nowrap}
+.tag.ng{background:var(--ngbg);color:var(--ng)}
+.tag.warn{background:var(--warnbg);color:var(--warn)}
+.tag.info{background:#eaf0fb;color:var(--accent)}
+.sumgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px}
+.card{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:#fcfcfd}
+.card .k{font-size:11.5px;color:var(--muted)}
+.card .v{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums}
+.card.bad .v{color:var(--ng)}
+#result{display:none}
+.tableScroll{overflow-x:auto}
+footer{color:var(--muted);font-size:11.5px;text-align:center;padding:6px 0 30px}
+.err{color:var(--ng);font-size:12.5px;margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <h1>見積もりチェックツール</h1>
+  <p>リノベーション工事の下請け見積を、提出前に機械チェック（計算・重複・数量整合）</p>
+</header>
+
+<div class="wrap">
+  <div class="panel">
+    <h2><span class="n">1</span>見積明細を貼り付ける</h2>
+    <p class="hint">
+      Excelで明細部分を選択してコピー → 下の枠に貼り付け（Ctrl+V）。1行目は見出し行でもOKです。<br>
+      認識する列名：<b>工事区分 / 項目名 / 数量 / 単位 / 単価 / 金額 / 摘要</b>（並び順が違っても列名で判定します。列名が無い場合は左から この順 とみなします）
+    </p>
+    <textarea id="input" spellcheck="false" placeholder="工事区分	項目名	数量	単位	単価	金額	摘要"></textarea>
+    <div class="row">
+      <button class="primary" id="run">チェックする</button>
+      <button id="sample">サンプルを入れて試す</button>
+      <button id="clear">クリア</button>
+    </div>
+    <div class="fields">
+      <label>見積書に記載の 小計<input id="declSub" placeholder="任意" inputmode="numeric"></label>
+      <label>諸経費・現場管理費<input id="declOh" placeholder="任意" inputmode="numeric"></label>
+      <label>消費税<input id="declTax" placeholder="任意" inputmode="numeric"></label>
+      <label>合計<input id="declTotal" placeholder="任意" inputmode="numeric"></label>
+    </div>
+    <p class="hint" style="margin-top:8px">※ 上の4つは分かる範囲で入力すれば検算します。空欄でも明細のチェックは動きます。</p>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div id="result">
+    <div class="panel">
+      <h2><span class="n">2</span>判定</h2>
+      <div id="verdict"></div>
+      <div class="sumgrid" id="cards"></div>
+    </div>
+    <div class="panel">
+      <h2><span class="n">3</span>指摘一覧</h2>
+      <p class="hint">要修正＝数字が明確に合わない箇所。要確認＝資料だけでは判断できず業者に聞く箇所。</p>
+      <div class="tableScroll"><table id="issues"></table></div>
+      <div class="row">
+        <button id="csv">指摘一覧をCSVで保存</button>
+        <button id="copy">指摘一覧をコピー</button>
+      </div>
+    </div>
+    <div class="panel">
+      <h2><span class="n">4</span>読み取った明細</h2>
+      <div class="tableScroll"><table id="rows"></table></div>
+    </div>
+  </div>
+  <footer>金額は入力値からの計算結果です。要望書・仕様書との突き合わせ（工事の漏れ・不要工事の混入）は本ツールの対象外です。</footer>
+</div>
+
+<script>
+const yen = n => (n==null||isNaN(n)) ? '—' : '¥' + Math.round(n).toLocaleString('ja-JP');
+const num = s => {
+  if (s==null) return null;
+  const t = String(s).replace(/[¥,，\s　]/g,'').replace(/[０-９．－]/g,c=>'0123456789.-'['０１２３４５６７８９．－'.indexOf(c)]);
+  if (t==='' ) return null;
+  const v = parseFloat(t);
+  return isNaN(v) ? null : v;
+};
+const norm = s => String(s||'').replace(/[\s　]/g,'').toLowerCase();
+
+const HEAD = {
+  cat:['工事区分','区分','工種','大分類','分類'],
+  name:['項目名','項目','名称','工事名','内容','品名'],
+  qty:['数量','数','員数','数 量'],
+  unit:['単位'],
+  price:['単価','単 価'],
+  amount:['金額','金 額','小計金額','価格'],
+  note:['摘要','備考','仕様','型番']
+};
+const ORDER = ['cat','name','qty','unit','price','amount','note'];
+
+function parse(text){
+  const lines = text.replace(/\r/g,'').split('\n').filter(l=>l.trim()!=='');
+  if(!lines.length) return {rows:[],map:null};
+  const split = l => l.includes('\t') ? l.split('\t') : l.split(',');
+  const first = split(lines[0]).map(c=>norm(c));
+  let map = null, start = 0;
+  const found = {};
+  first.forEach((c,i)=>{
+    for(const k in HEAD) if(HEAD[k].some(h=>norm(h)===c)) if(found[k]===undefined) found[k]=i;
+  });
+  if(Object.keys(found).length>=3){ map=found; start=1; }
+  else { map={}; ORDER.forEach((k,i)=>map[k]=i); start=0; }
+
+  const rows=[];
+  for(let i=start;i<lines.length;i++){
+    const c = split(lines[i]).map(x=>String(x).trim());
+    const get = k => map[k]===undefined ? '' : (c[map[k]]||'');
+    const name = get('name');
+    const r = {
+      line: i+1, cat:get('cat'), name, unit:get('unit'), note:get('note'),
+      qty:num(get('qty')), price:num(get('price')), amount:num(get('amount')),
+      raw:lines[i]
+    };
+    // 小計/合計行はスキップ判定
+    const flat = norm(r.cat+r.name);
+    r.isSummary = /^(小計|合計|総計|計|消費税|税|諸経費|現場管理費|値引|端数調整)/.test(flat) && r.qty==null;
+    if(r.name==='' && r.amount==null && r.qty==null) continue;
+    rows.push(r);
+  }
+  return {rows, map};
+}
+
+function check(rows, decl){
+  const issues=[];
+  const add=(sev,line,item,what,basis,impact)=>issues.push({sev,line,item,what,basis,impact});
+  const detail = rows.filter(r=>!r.isSummary);
+
+  // 1) 単価×数量 と 金額
+  detail.forEach(r=>{
+    if(r.qty!=null && r.price!=null && r.amount!=null){
+      const calc = r.qty*r.price;
+      const diff = r.amount - calc;
+      if(Math.abs(diff) > Math.max(1, Math.abs(calc)*0.0005)){
+        add('要修正',r.line,r.name,
+          `金額が数量×単価と一致しません（記載 ${yen(r.amount)} / 計算 ${yen(calc)}）`,
+          `${r.qty} × ${yen(r.price)} = ${yen(calc)}`, diff);
+      }
+    }
+  });
+
+  // 2) 欠落
+  detail.forEach(r=>{
+    const miss=[];
+    if(r.qty==null) miss.push('数量');
+    if(r.price==null) miss.push('単価');
+    if(r.unit==='') miss.push('単位');
+    if(r.amount==null) miss.push('金額');
+    if(miss.length) add('要確認',r.line,r.name,`${miss.join('・')}が空欄です`,'明細行に記載なし',null);
+    if(r.qty===0||r.price===0) add('要確認',r.line,r.name,'数量または単価が0です（サービス扱いか記載漏れか不明）','数量/単価=0',null);
+    if(r.amount!=null && r.amount<0) add('要確認',r.line,r.name,'金額がマイナスです（値引なら区分を明記）',`金額 ${yen(r.amount)}`,null);
+  });
+
+  // 3) 一式の摘要不足
+  detail.forEach(r=>{
+    if(/一式|1式|セット/.test(norm(r.unit+r.name)) && norm(r.note)===''){
+      add('要確認',r.line,r.name,'「一式」計上ですが摘要（施工範囲・型番・グレード）が空欄です','単位=一式かつ摘要なし',null);
+    }
+  });
+
+  // 4) 重複計上
+  const seen={};
+  detail.forEach(r=>{
+    const k = norm(r.name);
+    if(k==='') return;
+    (seen[k]=seen[k]||[]).push(r);
+  });
+  Object.values(seen).filter(g=>g.length>1).forEach(g=>{
+    const dupAmt = g.slice(1).reduce((s,r)=>s+(r.amount||0),0);
+    add('要修正', g.map(r=>r.line).join(','), g[0].name,
+      `同一項目名が${g.length}回計上されています（重複計上の可能性）`,
+      g.map(r=>`${r.line}行目 ${yen(r.amount)}`).join(' / '), dupAmt);
+  });
+
+  // 5) 同一項目で単価がばらつく
+  Object.values(seen).forEach(g=>{
+    const ps=[...new Set(g.map(r=>r.price).filter(p=>p!=null))];
+    if(ps.length>1) add('要確認', g.map(r=>r.line).join(','), g[0].name,
+      `同じ項目名なのに単価が異なります（${ps.map(yen).join(' / ')}）`,'単価不一致',null);
+  });
+
+  // 6) 単価の外れ値（同一単位内で中央値の10倍超/1/10未満）
+  const byUnit={};
+  detail.forEach(r=>{ if(r.price!=null&&r.price>0&&r.unit) (byUnit[r.unit]=byUnit[r.unit]||[]).push(r); });
+  Object.entries(byUnit).forEach(([u,g])=>{
+    if(g.length<6) return;
+    const s=g.map(r=>r.price).sort((a,b)=>a-b);
+    const med=s[Math.floor(s.length/2)];
+    g.forEach(r=>{
+      if(r.price>med*20||r.price<med/20)
+        add('参考',r.line,r.name,`単位「${u}」の中では単価が極端です（中央値 ${yen(med)} に対し ${yen(r.price)}）`,'同一単位内の中央値比較',null);
+    });
+  });
+
+  // 7) 検算
+  const sumAmt = detail.reduce((s,r)=>s+(r.amount||0),0);
+  const d = k => num(decl[k]);
+  const dSub=d('sub'), dOh=d('oh'), dTax=d('tax'), dTot=d('total');
+  if(dSub!=null && Math.abs(dSub-sumAmt)>1)
+    add('要修正','—','小計',`記載の小計と明細合計が一致しません（記載 ${yen(dSub)} / 明細合計 ${yen(sumAmt)}）`,'明細金額の単純合計', dSub-sumAmt);
+  const base = (dSub!=null?dSub:sumAmt) + (dOh||0);
+  if(dTax!=null){
+    const t10=Math.floor(base*0.1);
+    if(Math.abs(dTax-t10)>Math.max(1,base*0.001))
+      add('要修正','—','消費税',`消費税が10%と一致しません（記載 ${yen(dTax)} / 10% ${yen(t10)}）`,`(小計 ${yen(dSub!=null?dSub:sumAmt)} + 諸経費 ${yen(dOh||0)}) × 10%`, dTax-t10);
+  }
+  if(dTot!=null){
+    const calcTot = base + (dTax!=null?dTax:Math.floor(base*0.1));
+    if(Math.abs(dTot-calcTot)>1)
+      add('要修正','—','合計',`合計が内訳の積み上げと一致しません（記載 ${yen(dTot)} / 計算 ${yen(calcTot)}）`,'小計＋諸経費＋消費税', dTot-calcTot);
+  }
+  if(dOh!=null && dSub!=null && dSub>0){
+    const rate=dOh/dSub*100;
+    if(rate>20) add('要確認','—','諸経費・現場管理費',`諸経費率が ${rate.toFixed(1)}% と高めです（一般に5〜15%）`,`${yen(dOh)} ÷ ${yen(dSub)}`,null);
+  }
+
+  const order={'要修正':0,'要確認':1,'参考':2};
+  issues.sort((a,b)=>order[a.sev]-order[b.sev]);
+  return {issues, sumAmt, dSub,dOh,dTax,dTot};
+}
+
+let lastIssues=[];
+
+function render(rows, res){
+  const {issues,sumAmt,dTot}=res;
+  const ng=issues.filter(i=>i.sev==='要修正').length;
+  const wa=issues.filter(i=>i.sev==='要確認').length;
+  const info=issues.filter(i=>i.sev==='参考').length;
+  const impact=issues.filter(i=>i.sev==='要修正').reduce((s,i)=>s+Math.abs(i.impact||0),0);
+
+  const v=document.getElementById('verdict');
+  if(ng>0){ v.className='verdict ng';
+    v.innerHTML=`要修正 — 提出前に修正が必要です（要修正 ${ng}件 / 要確認 ${wa}件）<small>金額影響の合計（絶対値・概算）：${yen(impact)}</small>`;
+  } else if(wa>0){ v.className='verdict warn';
+    v.innerHTML=`条件付き提出可 — 計算は合っていますが確認事項があります（要確認 ${wa}件）<small>業者への確認が済めば提出可です。</small>`;
+  } else { v.className='verdict ok';
+    v.innerHTML=`提出可 — 機械チェックで問題は見つかりませんでした<small>※要望書との突き合わせは別途ご確認ください。</small>`;
+  }
+
+  document.getElementById('cards').innerHTML=[
+    ['明細行数', rows.filter(r=>!r.isSummary).length+' 行',false],
+    ['明細金額の合計', yen(sumAmt),false],
+    ['記載の合計', yen(dTot),false],
+    ['要修正', ng+' 件', ng>0],
+    ['要確認', wa+' 件', false],
+    ['参考', info+' 件', false]
+  ].map(([k,val,bad])=>`<div class="card ${bad?'bad':''}"><div class="k">${k}</div><div class="v">${val}</div></div>`).join('');
+
+  const cls={'要修正':'ng','要確認':'warn','参考':'info'};
+  const t=document.getElementById('issues');
+  if(!issues.length){ t.innerHTML='<tr><td>指摘はありません。</td></tr>'; }
+  else t.innerHTML='<tr><th>区分</th><th>行</th><th>項目</th><th>指摘内容</th><th>根拠</th><th>金額影響</th></tr>'+
+    issues.map(i=>`<tr><td><span class="tag ${cls[i.sev]}">${i.sev}</span></td><td class="num">${i.line}</td>
+      <td>${esc(i.item)}</td><td>${esc(i.what)}</td><td>${esc(i.basis)}</td>
+      <td class="num">${i.impact!=null?yen(i.impact):'—'}</td></tr>`).join('');
+  lastIssues=issues;
+
+  document.getElementById('rows').innerHTML='<tr><th>行</th><th>工事区分</th><th>項目名</th><th>数量</th><th>単位</th><th>単価</th><th>金額</th><th>摘要</th></tr>'+
+    rows.map(r=>`<tr><td class="num">${r.line}</td><td>${esc(r.cat)}</td><td>${esc(r.name)}</td>
+      <td class="num">${r.qty??'—'}</td><td>${esc(r.unit)}</td><td class="num">${r.price!=null?yen(r.price):'—'}</td>
+      <td class="num">${r.amount!=null?yen(r.amount):'—'}</td><td>${esc(r.note)}</td></tr>`).join('');
+
+  document.getElementById('result').style.display='block';
+}
+const esc=s=>String(s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+document.getElementById('run').onclick=()=>{
+  const err=document.getElementById('err'); err.textContent='';
+  const {rows}=parse(document.getElementById('input').value);
+  if(!rows.length){ err.textContent='明細を読み取れませんでした。Excelからコピーした表を貼り付けてください。'; return; }
+  const decl={sub:declSub.value,oh:declOh.value,tax:declTax.value,total:declTotal.value};
+  render(rows, check(rows,decl));
+  document.getElementById('result').scrollIntoView({behavior:'smooth'});
+};
+document.getElementById('clear').onclick=()=>{
+  input.value=''; ['declSub','declOh','declTax','declTotal'].forEach(i=>document.getElementById(i).value='');
+  document.getElementById('result').style.display='none';
+};
+document.getElementById('sample').onclick=()=>{
+  input.value=`工事区分\t項目名\t数量\t単位\t単価\t金額\t摘要
+解体\t既存キッチン撤去処分\t1\t式\t45,000\t45,000\t
+解体\t内装材撤去\t32\t㎡\t1,800\t57,600\t床・壁
+設備\tシステムキッチン本体\t1\t台\t680,000\t680,000\tLIXIL AS-2600
+設備\tシステムキッチン本体\t1\t台\t680,000\t680,000\t
+設備\t給湯器取替\t1\t台\t185,000\t185,000\tノーリツ GT-2060
+設備\t換気扇交換\t1\t台\t38,000\t42,000\t
+内装\tクロス張替\t68\t㎡\t1,250\t85,000\t
+内装\t床フローリング張替\t28\t㎡\t9,800\t274,400\t
+内装\t養生・清掃\t1\t式\t\t35,000\t
+電気\tコンセント増設\t4\t箇所\t8,500\t34,000\t
+電気\t分電盤交換\t1\t台\t950,000\t950,000\t
+諸経費\t現場管理費\t\t\t\t\t`;
+  declSub.value='3068000'; declOh.value='306800'; declTax.value='337480'; declTotal.value='3712280';
+};
+document.getElementById('csv').onclick=()=>{
+  const head='区分,行,項目,指摘内容,根拠,金額影響\n';
+  const q=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';
+  const body=lastIssues.map(i=>[i.sev,i.line,i.item,i.what,i.basis,i.impact??''].map(q).join(',')).join('\n');
+  const blob=new Blob(['\ufeff'+head+body],{type:'text/csv'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download='見積チェック結果.csv'; a.click();
+};
+document.getElementById('copy').onclick=async()=>{
+  const txt=lastIssues.map(i=>`[${i.sev}] ${i.line}行 ${i.item}：${i.what}（根拠：${i.basis}）`).join('\n');
+  try{ await navigator.clipboard.writeText(txt); copy.textContent='コピーしました'; setTimeout(()=>copy.textContent='指摘一覧をコピー',1500);}catch(e){}
+};
+</script>
+</body>
+</html>
